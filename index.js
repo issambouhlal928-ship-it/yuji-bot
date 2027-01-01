@@ -8,7 +8,8 @@ const client = new Client({
 });
 
 const player = new Player(client);
-player.extractors.loadMulti(DefaultExtractors);
+if (player.extractors.loadDefault) player.extractors.loadDefault();
+else if (player.extractors.loadMulti) player.extractors.loadMulti(DefaultExtractors);
 
 const PREFIX = 'f!';
 const app = express();
