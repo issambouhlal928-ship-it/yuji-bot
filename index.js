@@ -1,9 +1,10 @@
 const { Client, GatewayIntentBits } = require('discord.js');
 const { Player, QueryType } = require('discord-player');
+const { DefaultExtractors } = require('@discord-player/extractor');
 const express = require('express');
 
 const app = express();
-app.get('/', (req, res) => res.send('Yuji Bot Online'));
+app.get('/', (req, res) => res.send('Yuji is alive!'));
 app.listen(3000);
 
 const client = new Client({
@@ -11,15 +12,19 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildVoiceStates
-  ]
+    GatewayIntentBits.GuildVoiceStates,
+  ],
 });
 
 const player = new Player(client);
-player.extractors.loadDefault();
+
+(async () => {
+  await player.extractors.loadMulti(DefaultExtractors);
+  console.log('Extractors loaded');
+})();
 
 client.once('ready', () => {
-  console.log('Logged in ' + client.user.tag);
+  console.log(`Logged in ${client.user.tag}`);
 });
 
 client.on('messageCreate', async (message) => {
@@ -28,40 +33,67 @@ client.on('messageCreate', async (message) => {
 
   const args = message.content.slice(2).trim().split(/ +/);
   const command = args.shift().toLowerCase();
-  const query = args.join(' ');
-  const voiceChannel = message.member?.voice.channel;
 
-  try {
-    if (command === 'join') {
-      if (!voiceChannel) return message.reply('دخل للروم بعدا 🔊');
-      const queue = player.nodes.create(message.guild, { metadata: message.channel });
-      await queue.connect(voiceChannel);
-      return message.reply('دخلت للروم 🔊');
-    }
+  if (command === 'play') {
+    const query = args.join(' ');
+    if (!query) return message.reply('كتب سميت الأغنية من بعد f!play');
+    const channel = message.member?.voice.channel;
+    if (!channel) return message.reply('دخل لشي Voice Channel عاد طلب الأغنية.');
 
-    if (command === 'play') {
-      if (!voiceChannel) return message.reply('دخل للروم بعدا 🔊');
-      if (!query) return message.reply('كتب سميت الأغنية: f!play death bed');
-      await player.play(voiceChannel, query, {
+    try {
+      console.log('SEARCHING:', query);
+      const searchResult = await player.search(query, {
+        requestedBy: message.author,
         searchEngine: QueryType.SOUNDCLOUD_SEARCH,
-        nodeOptions: { metadata: message.channel, volume: 80 }
       });
-      return message.reply('خدام دابا 🎶');
-    }
 
-    if (command === 'skip') {
-      player.nodes.get(message.guild)?.node.skip();
-      return message.reply('دزنا للي موراها ⏭️');
-    }
+      console.log('FOUND:', searchResult.tracks.length, searchResult.tracks[0]?.title);
 
-    if (command === 'stop') {
-      player.nodes.get(message.guild)?.delete();
-      return message.reply('ساليت ⏹️');
+      if (!searchResult.hasTracks()) {
+        return message.reply('مالقيتش هاد الأغنية ف SoundCloud، جرب وحدة أخرى.');
+      }
+
+      const queue = player.nodes.create(message.guild.id, {
+        metadata: message.channel,
+        leaveOnEnd: true,
+        leaveOnStop: true,
+        leaveOnEmpty: true,
+      });
+
+      if (!queue.connection) await queue.connect(channel);
+
+      queue.addTrack(searchResult.tracks[0]);
+
+      if (!queue.isPlaying()) await queue.node.play();
+
+      message.reply(`🎵 خدامة: **${searchResult.tracks[0].title}**`);
+    } catch (e) {
+      console.log('PLAY ERROR:', e);
+      message.reply('ماقدرتش نشغل هاد الأغنية، جرب وحدة أخرى.');
     }
-  } catch (e) {
-    console.log(e);
-    return message.reply('ماقدرتش نشغل هاد الأغنية، جرب وحدة أخرى.');
   }
+
+  if (command === 'skip') {
+    const queue = player.nodes.get(message.guild.id);
+    if (!queue) return message.reply('ماكاين والو خدام.');
+    queue.node.skip();
+    message.reply('⏭️ دزت للأغنية اللي من بعد.');
+  }
+
+  if (command === 'stop') {
+    const queue = player.nodes.get(message.guild.id);
+    if (!queue) return message.reply('ماكاين والو خدام.');
+    queue.delete();
+    message.reply('⏹️ حبست.');
+  }
+});
+
+player.events.on('playerStart', (queue, track) => {
+  console.log('STARTED PLAYING:', track.title);
+});
+
+player.events.on('error', (queue, e) => {
+  console.log('PLAYER ERROR:', e);
 });
 
 client.login(process.env.TOKEN);
