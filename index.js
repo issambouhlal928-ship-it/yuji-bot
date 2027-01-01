@@ -1,104 +1,63 @@
-const { Client, GatewayIntentBits } = require('discord.js');
-const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
-const play = require('play-dl');
+const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
+const { Player } = require('discord-player');
+const { DefaultExtractors } = require('@discord-player/extractor');
 const express = require('express');
 
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates]
+});
+
+const player = new Player(client);
+player.extractors.loadMulti(DefaultExtractors);
+
+const PREFIX = 'f!';
 const app = express();
 app.get('/', (req, res) => res.send('Yuji is online!'));
-app.listen(process.env.PORT || 3000, () => console.log('Web server running'));
+app.listen(process.env.PORT || 3000);
 
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMembers]
-});
+client.once('ready', () => console.log(`Logged in as ${client.user.tag}`));
 
-let queue = [];
-let player = createAudioPlayer();
-let connection = null;
-let playing = false;
-let lastChannel = null;
+client.on('messageCreate', async (message) => {
+  if (message.author.bot || !message.content.startsWith(PREFIX)) return;
+  const args = message.content.slice(PREFIX.length).trim().split(/ +/);
+  const command = args.shift().toLowerCase();
 
-async function playNext() {
-  if (queue.length === 0) { playing = false; return; }
-  playing = true;
-  const item = queue[0];
-  try {
-    const stream = await play.stream(item.url);
-    const resource = createAudioResource(stream.stream, { inputType: stream.type });
-    player.play(resource);
-    lastChannel.send(`▶️ دابا خدام: **${item.title}**`);
-  } catch (e) {
-    console.log(e);
-    lastChannel.send('❌ ماقدرتش نشغل هاد الغنية');
-    queue.shift();
-    playNext();
+  if (command === 'join') {
+    const channel = message.member.voice.channel;
+    if (!channel) return message.reply('دخل لشي روم صوتي بعدا!');
+    const queue = player.nodes.create(message.guild, { metadata: message.channel });
+    try { queue.connect(channel); message.reply('دخلت للروم 🔊'); }
+    catch { message.reply('ماقدرتش ندخل!'); }
   }
-}
 
-player.on(AudioPlayerStatus.Idle, () => {
-  queue.shift();
-  if (queue.length > 0) playNext();
-  else playing = false;
-});
-
-client.on('ready', () => console.log(`Logged in as ${client.user.tag}`));
-
-client.on('messageCreate', async (msg) => {
-  if (msg.author.bot) return;
-  if (!msg.content.startsWith('!')) return;
-  const args = msg.content.slice(1).trim().split(/ +/);
-  const cmd = args.shift().toLowerCase();
-  const voiceChannel = msg.member?.voice?.channel;
-
-  if (cmd === 'play' || cmd === 'p') {
-    if (!voiceChannel) return msg.reply('❌ دخل لشي Voice Channel بعدا!');
-    if (!args.length) return msg.reply('كتب: `!play سميت الغنية`');
+  if (command === 'play') {
     const query = args.join(' ');
-    msg.channel.send(`🔍 كنقلب على: **${query}**...`);
+    if (!query) return message.reply('كتب: `f!play اسم الأغنية`');
+    const channel = message.member.voice.channel;
+    if (!channel) return message.reply('دخل لشي روم صوتي بعدا!');
     try {
-      let url = query;
-      let title = query;
-      if (!query.startsWith('http')) {
-        const searched = await play.search(query, { limit: 1 });
-        if (!searched.length) return msg.reply('مالقيتش هاد الغنية');
-        url = searched[0].url;
-        title = searched[0].title;
-      } else {
-        const info = await play.video_info(url);
-        title = info.video_details.title;
-      }
-      queue.push({ url, title });
-      lastChannel = msg.channel;
-      if (!connection) {
-        connection = joinVoiceChannel({ channelId: voiceChannel.id, guildId: msg.guild.id, adapterCreator: msg.guild.voiceAdapterCreator });
-        connection.subscribe(player);
-      }
-      if (!playing) playNext();
-      else msg.channel.send(`✅ تزادت ف اللائحة: **${title}**`);
-    } catch (e) { console.log(e); msg.reply('❌ وقع مشكل، عاود جرب'); }
+      const { track } = await player.play(channel, query, { nodeOptions: { metadata: message } });
+      message.reply(`كيشغل دابا: **${track.title}** 🎶`);
+    } catch (e) { console.log(e); message.reply('ماقدرتش نشغل هاد الأغنية، جرب وحدة أخرى. YouTube كيبلوكي شي مرات.'); }
   }
 
-  if (cmd === 'skip') {
-    if (queue.length === 0) return msg.reply('ماكاين والو باش ندوز');
-    player.stop();
-    msg.channel.send('⏭️ دزت للغنية اللي من بعدها');
+  if (command === 'skip') {
+    const queue = player.nodes.get(message.guild);
+    if (!queue) return message.reply('ماكاين والو كيتشغل!');
+    queue.node.skip(); message.reply('دزت للأغنية الجاية ⏭️');
   }
 
-  if (cmd === 'stop' || cmd === 'leave') {
-    queue = [];
-    player.stop();
-    if (connection) { connection.destroy(); connection = null; }
-    playing = false;
-    msg.channel.send('⏹️ حبست و خرجت');
+  if (command === 'stop' || command === 'leave') {
+    const queue = player.nodes.get(message.guild);
+    if (!queue) return message.reply('أنا أصلا ماداخلش!');
+    queue.delete(); message.reply('حيدت و خرجت 👋');
   }
 
-  if (cmd === 'queue' || cmd === 'q') {
-    if (queue.length === 0) return msg.reply('اللائحة خاوية');
-    let text = queue.map((s, i) => `${i+1}. ${s.title}`).join('\n');
-    msg.reply('🎵 **اللائحة:**\n' + text);
-  }
-
-  if (cmd === 'help') {
-    msg.reply('**أوامر Yuji:**\n`!play سميت الغنية` - تشغيل\n`!skip` - دوز\n`!queue` - شوف اللائحة\n`!stop` - حبس و خرج');
+  if (command === 'queue') {
+    const queue = player.nodes.get(message.guild);
+    if (!queue || !queue.tracks.size) return message.reply('اللائحة خاوية!');
+    const list = queue.tracks.map((t, i) => `${i+1}. ${t.title}`).slice(0, 10).join('\n');
+    message.reply(`**Queue:**\n${list}`);
   }
 });
 
