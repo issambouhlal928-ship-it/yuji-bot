@@ -1,7 +1,9 @@
-const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
-const { Player } = require('discord-player');
-const { DefaultExtractors } = require('@discord-player/extractor');
+const { Client, GatewayIntentBits } = require('discord.js');
+const { Player, QueryType } = require('discord-player');
 const express = require('express');
+const app = express();
+app.get('/', (req, res) => res.send('Yuji Bot Online'));
+app.listen(3000);
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates]
@@ -10,54 +12,35 @@ const client = new Client({
 const player = new Player(client);
 player.extractors.loadDefault();
 
-const PREFIX = 'f!';
-const app = express();
-app.get('/', (req, res) => res.send('Yuji is online!'));
-app.listen(process.env.PORT || 3000);
-
-client.once('ready', () => console.log(`Logged in as ${client.user.tag}`));
+client.once('ready', () => console.log('Logged in ' + client.user.tag));
 
 client.on('messageCreate', async (message) => {
-  console.log('MSG:', message.content); if (message.author.bot || !message.content.startsWith(PREFIX)) return;
-  const args = message.content.slice(PREFIX.length).trim().split(/ +/);
+  if (message.author.bot || !message.content.startsWith('f!')) return;
+  const args = message.content.slice(2).trim().split(/ +/);
   const command = args.shift().toLowerCase();
+  const query = args.join(' ');
+  const voiceChannel = message.member?.voice.channel;
+  if (!voiceChannel && ['play','join'].includes(command)) return message.reply('دخل للروم بعدا 🔊');
 
-  if (command === 'join') {
-    const channel = message.member.voice.channel;
-    if (!channel) return message.reply('دخل لشي روم صوتي بعدا!');
-    const queue = player.nodes.create(message.guild, { metadata: message.channel });
-    try { queue.connect(channel); message.reply('دخلت للروم 🔊'); }
-    catch { message.reply('ماقدرتش ندخل!'); }
-  }
-
-  if (command === 'play') {
-    const query = args.join(' ');
-    if (!query) return message.reply('كتب: `f!play اسم الأغنية`');
-    const channel = message.member.voice.channel;
-    if (!channel) return message.reply('دخل لشي روم صوتي بعدا!');
-    try {
-      const { track } = await player.play(channel, query, { nodeOptions: { metadata: message } });
-      message.reply(`كيشغل دابا: **${track.title}** 🎶`);
-    } catch (e) { console.log(e); message.reply('ماقدرتش نشغل هاد الأغنية، جرب وحدة أخرى. YouTube كيبلوكي شي مرات.'); }
-  }
-
-  if (command === 'skip') {
-    const queue = player.nodes.get(message.guild);
-    if (!queue) return message.reply('ماكاين والو كيتشغل!');
-    queue.node.skip(); message.reply('دزت للأغنية الجاية ⏭️');
-  }
-
-  if (command === 'stop' || command === 'leave') {
-    const queue = player.nodes.get(message.guild);
-    if (!queue) return message.reply('أنا أصلا ماداخلش!');
-    queue.delete(); message.reply('حيدت و خرجت 👋');
-  }
-
-  if (command === 'queue') {
-    const queue = player.nodes.get(message.guild);
-    if (!queue || !queue.tracks.size) return message.reply('اللائحة خاوية!');
-    const list = queue.tracks.map((t, i) => `${i+1}. ${t.title}`).slice(0, 10).join('\n');
-    message.reply(`**Queue:**\n${list}`);
+  try {
+    if (command === 'join') {
+      const queue = player.nodes.create(message.guild, { metadata: message.channel });
+      queue.connect(voiceChannel);
+      return message.reply('دخلت للروم 🔊');
+    }
+    if (command === 'play') {
+      if (!query) return message.reply('كتب سميت الأغنية: f!play death bed');
+      await player.play(voiceChannel, query, {
+        searchEngine: QueryType.SOUNDCLOUD_SEARCH,
+        nodeOptions: { metadata: message.channel, volume: 80 }
+      });
+      return message.reply('خدام دابا 🎶');
+    }
+    if (command === 'skip') { player.nodes.get(message.guild)?.node.skip(); return message.reply('دزنا للي موراها ⏭️'); }
+    if (command === 'stop') { player.nodes.get(message.guild)?.delete(); return message.reply('ساليت ⏹️'); }
+  } catch (e) {
+    console.log(e);
+    return message.reply('ماقدرتش نشغل هاد الأغنية، جرب وحدة أخرى.');
   }
 });
 
