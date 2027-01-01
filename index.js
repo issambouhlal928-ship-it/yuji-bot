@@ -19,8 +19,18 @@ const client = new Client({
 const player = new Player(client);
 
 (async () => {
-  await player.extractors.loadMulti(DefaultExtractors);
-  console.log('Extractors loaded');
+  try {
+    if (typeof player.extractors.loadMulti === 'function') {
+      await player.extractors.loadMulti(DefaultExtractors);
+    } else {
+      for (const ext of DefaultExtractors) {
+        await player.extractors.load(ext);
+      }
+    }
+    console.log('Extractors loaded');
+  } catch (e) {
+    console.log('Extractor load error:', e);
+  }
 })();
 
 client.once('ready', () => {
