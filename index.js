@@ -18,7 +18,7 @@ app.listen(process.env.PORT || 3000);
 client.once('ready', () => console.log(`Logged in as ${client.user.tag}`));
 
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.content.startsWith(PREFIX)) return;
+  console.log('MSG:', message.content); if (message.author.bot || !message.content.startsWith(PREFIX)) return;
   const args = message.content.slice(PREFIX.length).trim().split(/ +/);
   const command = args.shift().toLowerCase();
 
